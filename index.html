@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Proton Saga CPD | Child Presence Detection</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            user-select: none; /* clean HMI, no accidental selections */
+        }
+
+        body {
+            background: radial-gradient(circle at 20% 30%, #0a0f1a, #000000);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Orbitron', 'Share Tech Mono', monospace;
+            padding: 16px;
+            overflow: hidden;
+        }
+
+        /* MAIN HUD — exact layout, NO SCROLLING REQUIRED */
+        .hud {
+            max-width: 1100px;
+            width: 100%;
+            background: #000000dd;
+            backdrop-filter: blur(3px);
+            border: 2px solid #0ff4;
+            border-radius: 28px;
+            padding: 20px 28px 28px 28px;
+            box-shadow: 0 0 0 1px #0ff3, 0 20px 40px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.05);
+            position: relative;
+            transition: border-color 0.2s ease;
+            max-height: 95vh;
+            overflow-y: auto;
+            scrollbar-width: none; 
+        }
+        .hud::-webkit-scrollbar {
+            display: none;
+        }
+
+        /* subtle scanline */
+        .hud::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: repeating-linear-gradient(0deg, rgba(0,255,255,0.02) 0px, rgba(0,255,255,0.02) 2px, transparent 2px, transparent 8px);
+            pointer-events: none;
+            border-radius: 28px;
+            z-index: 1;
+        }
+
+        /* STATUS BAR */
+        .status-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            font-family: 'Share Tech Mono', monospace;
+            font-size: 1.1rem;
+            font-weight: 500;
+            letter-spacing: 1px;
+            padding-bottom: 14px;
+            border-bottom: 1px solid #0ff3;
+            margin-bottom: 20px;
+            color: #0ff;
+            text-shadow: 0 0 3px #0ff8;
+        }
+
+        .time-lte {
+            display: flex;
+            gap: 24px;
+        }
+
+        .rear-seat-area {
+            display: flex;
+            gap: 12px;
+            background: #0a121f;
+            padding: 2px 12px;
+            border-radius: 40px;
+            border: 1px solid #ffb30044;
+            align-items: baseline;
+        }
+
+        .rear-badge {
+            color: #ffb300;
+            font-weight: bold;
+        }
+
+        .weight-sensor {
+            color: #7eff9e;
+            font-size: 0.95rem;
+            background: #0e1a1a;
+            padding: 0 6px;
+            border-radius: 20px;
+        }
+
+        /* NOW PLAYING CONTAINER */
+        #mediaAndControlsContainer {
+            transition: all 0.3s ease;
+        }
+
+        .now-playing {
+            text-align: center;
+            margin: 12px 0 18px 0;
+        }
+
+        .now-playing-label {
+            font-family: 'Orbitron', monospace;
+            font-size: 0.75rem;
+            letter-spacing: 3px;
+            color: #0ffaaa;
+            background: #0f1a1f;
+            display: inline-block;
+            padding: 3px 14px;
+            border-radius: 30px;
+            margin-bottom: 12px;
+        }
+
+        .song-title {
+            font-size: 2rem;
+            font-weight: 800;
+            font-family: 'Orbitron', monospace;
+            background: linear-gradient(135deg, #fff, #b0f0ff);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            text-shadow: 0 0 6px #0ff6;
+        }
+
+        .song-time {
+            font-family: 'Share Tech Mono', monospace;
+            font-size: 1.1rem;
+            margin-top: 10px;
+            color: #7fcdff;
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            background: #07101560;
+            width: fit-content;
+            margin-left: auto;
+            margin-right: auto;
+            padding: 4px 16px;
+            border-radius: 60px;
+            backdrop-filter: blur(2px);
+        }
+
+        /* ACTIONS GRID */
+        .action-grid {
+            display: flex;
+            justify-content: space-between;
+            gap: 16px;
+            margin: 20px 0 20px 0;
+            flex-wrap: wrap;
+        }
+
+        .action-btn {
+            background: #0a121fc9;
+            border: 1px solid #0ff5;
+            padding: 12px 16px;
+            border-radius: 48px;
+            font-family: 'Orbitron', monospace;
+            font-weight: bold;
+            font-size: 0.9rem;
+            letter-spacing: 1px;
+            color: #c0f2ff;
+            text-align: center;
+            transition: 0.1s linear;
+            cursor: pointer;
+            backdrop-filter: blur(4px);
+            flex: 1;
+        }
+
+        .action-btn:active {
+            transform: scale(0.97);
+        }
+
+        .end-drive-btn {
+            background: #ff3300cc;
+            border-color: #ff7700;
+            color: white;
+            text-shadow: 0 0 5px red;
+            box-shadow: 0 0 8px #ff5500;
+        }
+
+        /* ALERT PANEL — HIDDEN BY DEFAULT */
+        .alert-panel {
+            display: none; /* Keeps it off-screen initially */
+            margin-top: 12px;
+            border-radius: 28px;
+            background: #03070ed9;
+            border-left: 6px solid #ffb300;
+            transition: all 0.2s;
+            padding: 24px;
+            backdrop-filter: blur(8px);
+        }
+
+        .stage-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 16px;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .stage-badge {
+            font-family: 'Orbitron', monospace;
+            font-weight: bold;
+            font-size: 1rem;
+            background: #000000aa;
+            padding: 4px 12px;
+            border-radius: 32px;
+            letter-spacing: 1px;
+        }
+
+        .weight-indicator {
+            font-family: 'Share Tech Mono', monospace;
+            font-size: 0.95rem;
+            background: #0f212e;
+            padding: 4px 12px;
+            border-radius: 32px;
+            color: #ffcb66;
+        }
+
+        .icons-row {
+            display: flex;
+            gap: 28px;
+            justify-content: center;
+            margin: 20px 0;
+            font-size: 3rem;
+        }
+
+        .icon-pop {
+            display: inline-block;
+            transition: transform 0.2s ease;
+            animation: gentlePulse 1.4s infinite;
+            filter: drop-shadow(0 0 6px currentColor);
+        }
+
+        @keyframes gentlePulse {
+            0% { transform: scale(1); opacity: 0.9; text-shadow: 0 0 0px gold;}
+            100% { transform: scale(1.08); opacity: 1; text-shadow: 0 0 6px gold;}
+        }
+
+        .alert-message {
+            font-size: 1.5rem;
+            font-weight: bold;
+            text-align: center;
+            margin: 16px 0;
+            font-family: 'Orbitron', monospace;
+            letter-spacing: 1px;
+        }
+
+        .check-button {
+            background: #00cc66;
+            border: none;
+            font-family: 'Orbitron', monospace;
+            font-weight: bold;
+            font-size: 1.2rem;
+            padding: 14px 24px;
+            border-radius: 60px;
+            width: 100%;
+            margin-top: 14px;
+            color: #000;
+            cursor: pointer;
+            transition: 0.08s linear;
+            box-shadow: 0 0 12px #00ff95;
+        }
+
+        .check-button:active {
+            transform: scale(0.98);
+        }
+
+        /* RESTART BUTTON STYLING */
+        .restart-button {
+            display: none; /* Revealed exclusively at demo completion */
+            background: #00a2ff;
+            border: none;
+            font-family: 'Orbitron', monospace;
+            font-weight: bold;
+            font-size: 1.2rem;
+            padding: 14px 24px;
+            border-radius: 60px;
+            width: 100%;
+            margin-top: 14px;
+            color: #fff;
+            cursor: pointer;
+            transition: 0.08s linear;
+            box-shadow: 0 0 12px #00a2ff;
+            text-shadow: 0 0 3px rgba(0,0,0,0.5);
+        }
+
+        .restart-button:active {
+            transform: scale(0.98);
+        }
+
+        /* Stage Styling overrides */
+        .stage-1 { border-left-color: #ffb300; border-left-width: 8px; background: #1a150ebb; }
+        .stage-2 { border-left-color: #ff3333; border-left-width: 8px; background: #2a0c0ccc; box-shadow: 0 0 10px #ff333366; }
+        .stage-3 { border-left-color: #ff0000; border-left-width: 8px; background: #2a0505dd; box-shadow: 0 0 16px #ff0000aa; animation: borderPulse 0.4s infinite alternate; }
+
+        @keyframes borderPulse {
+            from { border-left-color: #ff0000; box-shadow: 0 0 6px red; }
+            to { border-left-color: #ffaa00; box-shadow: 0 0 14px #ff4400; }
+        }
+
+        .sleeping-state {
+            border-left-color: #0ff;
+            background: #031f1fd9;
+        }
+
+        .sleeping-state .alert-message,
+        .sleeping-state .stage-badge,
+        .sleeping-state .weight-indicator {
+            color: #ffffff !important;
+            text-shadow: 0 0 4px rgba(255,255,255,0.5);
+        }
+
+        .sleeping-state .icons-row span {
+            color: white;
+            filter: drop-shadow(0 0 4px #0ff);
+        }
+
+        .blink-text { animation: textFlash 0.9s infinite; }
+        @keyframes textFlash {
+            0% { opacity: 1; text-shadow: 0 0 2px currentColor;}
+            50% { opacity: 0.7; text-shadow: 0 0 12px red;}
+            100% { opacity: 1;}
+        }
+
+        .flash-weight { animation: weightPulse 0.6s infinite; }
+        @keyframes weightPulse {
+            0% { background: #ff5e0022; border-color: orange; }
+            100% { background: #ff000066; border-color: #ff3300; }
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+    </style>
+</head>
+<body>
+<div class="hud" id="hudMain">
+    <div class="status-bar">
+        <div class="time-lte">
+            <span>10:30 AM</span>
+            <span>📶 LTE</span>
+        </div>
+        <div class="rear-seat-area">
+            <span class="rear-badge">🔍 REAR SEAT SENSOR:</span>
+            <span id="rearSeatStatus">WEIGHT DETECTED</span>
+            <span class="weight-sensor" id="weightBadge">⚖️ 10.9 KG</span>
+        </div>
+    </div>
+
+    <div id="mediaAndControlsContainer">
+        <div class="now-playing">
+            <div class="now-playing-label">NOW PLAYING</div>
+            <div class="song-title">"Human Nature - MJ"</div>
+            <div class="song-time">
+                <span>1:42</span>
+                <span>⚫</span>
+                <span>4:26</span>
+            </div>
+        </div>
+
+        <div class="action-grid">
+            <div class="action-btn">🧭 Navigation</div>
+            <div class="action-btn">🎵 Bluetooth</div>
+            <div class="action-btn">⚙️ Vehicle Setup</div>
+            <div class="action-btn end-drive-btn" id="endDriveBtn">⛔ END DRIVE</div>
+        </div>
+    </div>
+
+    <div id="alertZone" class="alert-panel">
+        <div class="stage-header">
+            <span class="stage-badge" id="stageLabel">STANDBY MODE</span>
+            <span class="weight-indicator" id="liveWeightDisplay">⚖️ WEIGHT DETECTED: 10.9 KG</span>
+        </div>
+        <div class="icons-row" id="iconsContainer">
+            <span class="icon-pop">👶</span>
+            <span class="icon-pop">🧳</span>
+            <span class="icon-pop">💻</span>
+        </div>
+        <div id="alertMessageText" class="alert-message">✅ SYSTEM READY — CPD ACTIVE</div>
+        <button id="confirmCheckBtn" class="check-button" disabled>🔒 I HAVE CHECKED</button>
+        <button id="restartDemoBtn" class="restart-button">🔄 RESTART DEMO</button>
+    </div>
+</div>
+
+<script>
+    let activeAlert = false;
+    let currentStage = 0;
+    let stageTimer = null;
+    let beepInterval = null;
+    let audioCtx = null;
+    
+    // DOM elements
+    const mediaAndControlsContainer = document.getElementById('mediaAndControlsContainer');
+    const alertZone = document.getElementById('alertZone');
+    const stageLabelSpan = document.getElementById('stageLabel');
+    const alertMessageDiv = document.getElementById('alertMessageText');
+    const confirmBtn = document.getElementById('confirmCheckBtn');
+    const restartBtn = document.getElementById('restartDemoBtn');
+    const endDriveBtn = document.getElementById('endDriveBtn');
+    const liveWeightSpan = document.getElementById('liveWeightDisplay');
+    const rearSeatStatusSpan = document.getElementById('rearSeatStatus');
+    const iconsContainer = document.getElementById('iconsContainer');
+    
+    const DETECTED_WEIGHT = "10.9 KG";
+    
+    function playBeep(frequency, durationMs, volume = 0.5) {
+        if (!audioCtx) {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === 'suspended') {
+            audioCtx.resume().catch(e => console.log("audio resume issue"));
+        }
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.type = 'sawtooth';
+        osc.frequency.value = frequency;
+        gain.gain.value = volume;
+        gain.gain.exponentialRampToValueAtTime(0.00001, now + durationMs / 1000);
+        osc.start();
+        osc.stop(now + durationMs / 1000);
+    }
+    
+    function speakUrgency(message, rate, volume = 1.0) {
+        if (!window.speechSynthesis) return;
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(message);
+        utterance.rate = rate;
+        utterance.volume = volume;
+        utterance.pitch = 1.0;
+        utterance.lang = 'en-US';
+        window.speechSynthesis.speak(utterance);
+    }
+    
+    function haltAllAlerts() {
+        if (stageTimer) { clearTimeout(stageTimer); stageTimer = null; }
+        if (beepInterval) { clearInterval(beepInterval); beepInterval = null; }
+        window.speechSynthesis.cancel();
+    }
+    
+    function applyStage(stage) {
+        if (!activeAlert) return;
+        currentStage = stage;
+        if (beepInterval) clearInterval(beepInterval);
+        beepInterval = null;
+        
+        const weightElem = document.getElementById('liveWeightDisplay');
+        if (stage === 1) {
+            alertZone.className = 'alert-panel stage-1';
+            alertZone.style.display = 'block'; 
+            stageLabelSpan.innerText = '⚠️ STAGE 1 OF 3 — CAUTION';
+            alertMessageDiv.innerHTML = '🔔 PLEASE CHECK YOUR BELONGINGS';
+            alertMessageDiv.style.color = '#ffb86b';
+            alertMessageDiv.classList.remove('blink-text');
+            beepInterval = setInterval(() => { if (activeAlert && currentStage === 1) playBeep(880, 180, 0.55); }, 1000);
+            speakUrgency("Please check your belongings", 0.9, 0.75);
+            weightElem.classList.remove('flash-weight');
+            document.querySelectorAll('.icon-pop').forEach(icon => icon.style.animation = 'gentlePulse 1.2s infinite');
+        } 
+        else if (stage === 2) {
+            alertZone.className = 'alert-panel stage-2';
+            alertZone.style.display = 'block';
+            stageLabelSpan.innerText = '⚠️⚠️ STAGE 2 OF 3 — WARNING';
+            alertMessageDiv.innerHTML = '❗ WARNING! CHECK YOUR BELONGINGS NOW!';
+            alertMessageDiv.style.color = '#ff8888';
+            alertMessageDiv.classList.remove('blink-text');
+            beepInterval = setInterval(() => { if (activeAlert && currentStage === 2) playBeep(1100, 200, 0.75); }, 500);
+            speakUrgency("Warning! Check your belongings now!", 1.3, 0.9);
+            weightElem.classList.add('flash-weight');
+            document.querySelectorAll('.icon-pop').forEach(icon => icon.style.animation = 'gentlePulse 0.6s infinite');
+        } 
+        else if (stage === 3) {
+            alertZone.className = 'alert-panel stage-3';
+            alertZone.style.display = 'block';
+            stageLabelSpan.innerText = '🔴🔴 STAGE 3 OF 3 — CRITICAL ALERT';
+            alertMessageDiv.innerHTML = '‼️ CRITICAL ALERT! CHECK BELONGINGS IMMEDIATELY!';
+            alertMessageDiv.style.color = '#ff4444';
+            alertMessageDiv.classList.add('blink-text');
+            beepInterval = setInterval(() => { if (activeAlert && currentStage === 3) playBeep(1400, 220, 1.0); }, 250);
+            speakUrgency("Critical alert! Check your belongings immediately!", 1.8, 1.0);
+            weightElem.classList.add('flash-weight');
+            document.querySelectorAll('.icon-pop').forEach(icon => icon.style.animation = 'gentlePulse 0.4s infinite');
+        }
+    }
+    
+    function startEscalationTimer() {
+        if (stageTimer) clearTimeout(stageTimer);
+        if (!activeAlert) return;
+        let nextStage = currentStage + 1;
+        if (nextStage <= 3) {
+            stageTimer = setTimeout(() => {
+                if (activeAlert && currentStage === nextStage-1) {
+                    applyStage(nextStage);
+                    startEscalationTimer();
+                }
+            }, 4000);
+        } else {
+            stageTimer = null;
+        }
+    }
+    
+    function triggerEndDriveAlert() {
+        if (activeAlert) return;
+        haltAllAlerts();
+        
+        activeAlert = true;
+        currentStage = 1;
+        
+        mediaAndControlsContainer.style.display = 'none';
+        alertZone.style.display = 'block';
+        restartBtn.style.display = 'none'; // Ensure restart hidden during escalation loops
+        
+        alertZone.className = 'alert-panel stage-1';
+        stageLabelSpan.innerText = '⚠️ STAGE 1 OF 3 — CAUTION';
+        alertMessageDiv.innerHTML = '🔔 PLEASE CHECK YOUR BELONGINGS';
+        alertMessageDiv.style.color = '#ffb86b';
+        alertMessageDiv.classList.remove('blink-text');
+        
+        iconsContainer.innerHTML = `<span class="icon-pop">👶</span><span class="icon-pop">🧳</span><span class="icon-pop">💻</span>`;
+        document.querySelectorAll('.icon-pop').forEach(icon => icon.style.animation = 'gentlePulse 1.2s infinite');
+        
+        liveWeightSpan.innerHTML = `⚖️ WEIGHT DETECTED IN BACK SEATS: ${DETECTED_WEIGHT}`;
+        rearSeatStatusSpan.innerHTML = '⚠️ WEIGHT PRESENT';
+        
+        confirmBtn.disabled = false;
+        confirmBtn.style.opacity = '1';
+        confirmBtn.style.display = 'block'; // Make sure the layout structural component exists
+        confirmBtn.innerText = '✅ I HAVE CHECKED — CONFIRM REAR SEAT';
+        
+        if (beepInterval) clearInterval(beepInterval);
+        beepInterval = setInterval(() => { if (activeAlert && currentStage === 1) playBeep(880, 180, 0.55); }, 1000);
+        speakUrgency("Please check your belongings", 0.9, 0.75);
+        
+        startEscalationTimer();
+    }
+    
+    function confirmAndSagaSleeping() {
+        if (!activeAlert) return;
+        
+        haltAllAlerts();
+        if (audioCtx) {
+            audioCtx.close().catch(e=>null);
+            audioCtx = null;
+        }
+        
+        activeAlert = false;
+        currentStage = 0;
+        
+        alertZone.className = 'alert-panel sleeping-state';
+        stageLabelSpan.innerText = '💤 SAGA SLEEPING';
+        alertMessageDiv.innerHTML = 'SAGA SLEEPING';
+        alertMessageDiv.style.color = '#ffffff';
+        alertMessageDiv.classList.remove('blink-text');
+        
+        iconsContainer.innerHTML = `<span style="filter:drop-shadow(0 0 4px white); color:white;">🌙</span> <span style="color:white;">✅</span> <span style="color:white;">🔒</span>`;
+        document.querySelectorAll('.icon-pop').forEach(icon => { if(icon) icon.style.animation = 'none'; });
+        
+        liveWeightSpan.innerHTML = `✅ CHECKED: ${DETECTED_WEIGHT}`;
+        liveWeightSpan.style.color = '#ffffff';
+        rearSeatStatusSpan.innerHTML = 'CLEAR ✓';
+        
+        // Hide Confirmation Button, Reveal Reset Simulation Button
+        confirmBtn.style.display = 'none';
+        restartBtn.style.display = 'block';
+        
+        const allTextSpans = alertZone.querySelectorAll('.stage-badge, .weight-indicator');
+        allTextSpans.forEach(span => span.style.color = '#ffffff');
+    }
+
+    function resetSimulation() {
+        // Safe clear tracking intervals and audio Context states
+        haltAllAlerts();
+        if (audioCtx) {
+            audioCtx.close().catch(e=>null);
+            audioCtx = null;
+        }
+
+        activeAlert = false;
+        currentStage = 0;
+
+        // Reset tracking indicator text styles back to baseline rules
+        rearSeatStatusSpan.innerHTML = 'WEIGHT DETECTED';
+        liveWeightSpan.style.color = '#ffcb66';
+        alertZone.querySelectorAll('.stage-badge, .weight-indicator').forEach(span => span.style.color = '');
+
+        // Toggle visibility interfaces back to initial run layer state
+        alertZone.style.display = 'none';
+        mediaAndControlsContainer.style.display = 'block';
+    }
+    
+    // Initial State Configuration Setup
+    mediaAndControlsContainer.style.display = 'block';
+    alertZone.style.display = 'none';
+    
+    endDriveBtn.addEventListener('click', triggerEndDriveAlert);
+    confirmBtn.addEventListener('click', confirmAndSagaSleeping);
+    restartBtn.addEventListener('click', resetSimulation);
+    
+    document.body.addEventListener('click', function initAudio() {
+        if (audioCtx && audioCtx.state === 'suspended') {
+            audioCtx.resume();
+        }
+    }, { once: true });
+</script>
+</body>
+</html>
